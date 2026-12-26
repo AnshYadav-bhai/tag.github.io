@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Playground Tag</title>
+<style>
+:root{--court:#1f5c99;--line:#dbeeff;--sun:#ffd23f;--hot:#ff4d5e;--ink:#0d2b4a}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--ink);color:#fff;font-family:"Trebuchet MS",system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:env(safe-area-inset-top) 8px env(safe-area-inset-bottom);overflow:hidden;user-select:none;-webkit-user-select:none}
+header{display:flex;justify-content:space-between;width:100%;max-width:900px;padding:8px 2px;font-weight:bold}
+#wrap{flex:1;min-height:0;width:100%;display:flex;justify-content:center;align-items:center;position:relative}
+canvas{max-width:100%;max-height:100%;touch-action:none;border-radius:6px}
+#menu{position:absolute;inset:0;margin:auto;width:min(340px,100%);height:fit-content;max-height:100%;overflow:auto;background:var(--sun);color:var(--ink);border-radius:18px;padding:20px;text-align:center}
+h1{font-size:2.4rem;line-height:1}
+#menu p{margin:10px 0}
+select,button{font:inherit;border-radius:10px;border:2px solid var(--ink);padding:8px 10px}
+label{display:flex;justify-content:space-between;align-items:center;margin:8px 0;font-weight:bold}
+button{background:var(--ink);color:#fff;font-weight:bold;cursor:pointer}
+#go{width:100%;margin-top:8px;font-size:1.2rem}
+#bar{display:flex;justify-content:space-between;align-items:center;width:100%;max-width:900px;padding:8px 2px;font-size:.85rem}
+#dash{background:var(--hot);border-color:#fff;padding:12px 28px}
+[hidden]{display:none!important}
+#rules{text-align:left;font-size:.9rem;margin:10px 0}
+#rules ul{padding-left:20px;margin-top:4px}
+#load{position:fixed;inset:0;z-index:9;background:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;transition:opacity .4s}
+#load.done{opacity:0;pointer-events:none;visibility:hidden;transition:opacity .4s,visibility 0s .4s}
+.track{position:relative;width:120px;height:120px;border:4px dashed #dbeeff55;border-radius:50%}
+.track i{position:absolute;inset:-4px;animation:run 1.2s linear infinite}
+.track i::after{content:"";position:absolute;top:-10px;left:50%;margin-left:-12px;width:24px;height:24px;border-radius:50%;background:var(--hot)}
+.track i+i{animation-delay:-.9s}
+.track i+i::after{background:var(--sun)}
+@keyframes run{to{transform:rotate(360deg)}}
+#load strong{font-size:2rem;color:var(--sun)}
+</style>
+</head>
+<body>
+<div id="load" role="status">
+  <div class="track"><i></i><i></i></div>
+  <strong>Made for Narsi</strong>
+  <span>Loading…</span>
+</div>
+<header><span id="time">Time 60</span><span id="it">Playground Tag</span></header>
+<div id="wrap">
+  <canvas id="c" width="600" height="800"></canvas>
+  <div id="menu">
+    <h1 id="title">Playground Tag</h1>
+    <p id="msg">Don’t be “it”. Whoever spends the least time as “it” wins. Drag to move, or use WASD / arrow keys. Dash with the button or Space.</p>
+    <div id="rules"><b>Rules</b><ul>
+<li>One player is “it” (shown in red). A random bot starts.</li>
+<li>If “it” touches someone, that player becomes “it”.</li>
+<li>A new “it” is frozen for 1 second.</li>
+<li>The player who just passed it on can’t be tagged back for 2 seconds.</li>
+<li>Dash gives a short speed burst, then recharges for 3 seconds.</li>
+<li>Walls block everyone.</li>
+<li>After 60 seconds, the least total time as “it” wins.</li>
+</ul></div>
+    <label>Bots <select id="num"><option>2</option><option>3</option><option selected>4</option><option>6</option></select></label>
+    <label>Difficulty <select id="diff"><option value="0.8">Easy</option><option value="0.92" selected>Normal</option><option value="1.05">Hard</option></select></label>
+    <button id="go">Start game</button>
+    <p><small>CC: Created by Ansh Yadav</small></p>
+  </div>
+</div>
+<div id="bar"><span>CC: Created by Ansh Yadav</span><button id="dash">Dash</button></div>
+<script>
+const $=id=>document.getElementById(id), cv=$('c'), g=cv.getContext('2d');
+const R=18, COLORS=['#ffd23f','#7ee081','#c79bff','#ff9f43','#5ee7e7','#ff8fd0','#ffffff'];
+let W=600,H=800,players=[],walls=[],time=60,running=false,it,last=0,keys={},touch=null;
+
+const hits=(x,y)=>x<R||y<R||x>W-R||y>H-R||walls.some(w=>Math.hypot(x-Math.max(w[0],Math.min(x,w[0]+w[2])),y-Math.max(w[1],Math.min(y,w[1]+w[3])))<R);
+const dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+
+function setup(){
+  const wide=innerWidth>innerHeight;
+  W=cv.width=wide?900:600; H=cv.height=wide?600:800;
+  walls=[[.2,.22,.22,.05],[.58,.22,.22,.05],[.44,.42,.12,.16],[.2,.73,.22,.05],[.58,.73,.22,.05]]
+    .map(w=>[w[0]*W,w[1]*H,w[2]*W,w[3]*H]);
+  const n=+$('num').value+1, skill=+$('diff').value;
+  players=[...Array(n)].map((_,i)=>{
+    const a=i/n*Math.PI*2+Math.PI/2;
+    return {x:W/2+Math.cos(a)*W*.38,y:H/2+Math.sin(a)*H*.4,name:i?'Bot '+i:'You',color:COLORS[i],skill:i?skill:1,itTime:0,freeze:0,dash:0,cool:0,dx:0,dy:0,think:0};
+  });
+  it=players[1+Math.floor(Math.random()*(n-1))];
+  it.freeze=1.5; time=60; running=true; $('menu').hidden=true; touch=null; keys={};
+}
+
+function botThink(p){
+  let target=null;
+  if(p===it){
+    for(const o of players) if(o!==p && !(o.safe>0) && (!target||dist(p,o)<dist(p,target))) target=o;
+  }
+  let best=-1e9, bx=0, by=0;
+  for(let k=0;k<24;k++){
+    const a=k/24*Math.PI*2, x=Math.cos(a), y=Math.sin(a);
+    let score=Math.random()*6, px=p.x, py=p.y;
+    for(let s=1;s<=4;s++){
+      const nx=p.x+x*s*25, ny=p.y+y*s*25;
+      if(hits(nx,ny)){score-=(5-s)*45;break}
+      px=nx;py=ny;
+    }
+    if(target) score-=Math.hypot(target.x+target.dx*30-px,target.y+target.dy*30-py)*2;
+    else if(p!==it){
+      score+=Math.hypot(it.x-px,it.y-py)*2;
+      score+=Math.min(px,W-px,90)*.6+Math.min(py,H-py,90)*.6;
+    }
+    score+=(x*p.dx+y*p.dy)*15;
+    if(score>best){best=score;bx=x;by=y}
+  }
+  p.dx=bx;p.dy=by;
+  if(dist(p,p===it&&target?target:it)<130 && Math.random()<(p.skill-.75)) dash(p);
+}
+
+function dash(p){ if(running&&p.cool<=0&&p.freeze<=0){p.dash=.2;p.cool=3} }
+
+function update(dt){
+  time-=dt; it.itTime+=dt;
+  for(const p of players){
+    p.freeze-=dt;p.dash-=dt;p.cool-=dt;p.safe-=dt;
+    if(p===players[0]){
+      let x=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0);
+      let y=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+      if(touch){x=(touch.x-touch.sx)/40;y=(touch.y-touch.sy)/40}
+      const m=Math.max(1,Math.hypot(x,y)); p.dx=x/m;p.dy=y/m;
+    } else if((p.think-=dt)<=0){botThink(p);p.think=.12}
+    if(p.freeze>0) continue;
+    const speed=(p===it?205:190)*p.skill*(p.dash>0?2.4:1)*dt;
+    const nx=p.x+p.dx*speed, ny=p.y+p.dy*speed;
+    if(!hits(nx,p.y))p.x=nx;
+    if(!hits(p.x,ny))p.y=ny;
+  }
+  if(it.freeze<=0){
+    const caught=players.find(o=>o!==it&&!(o.safe>0)&&dist(o,it)<R*2);
+    if(caught){it.safe=2;caught.freeze=1;caught.dash=0;it=caught;navigator.vibrate&&navigator.vibrate(80)}
+  }
+  if(time<=0) end();
+}
+
+function end(){
+  running=false;time=0;
+  const rank=[...players].sort((a,b)=>a.itTime-b.itTime);
+  $('title').textContent=rank[0]===players[0]?'You win!':rank[0].name+' wins';
+  $('msg').innerHTML='Seconds spent as “it”:<br>'+rank.map(p=>p.name+': '+p.itTime.toFixed(1)).join('<br>');
+  $('go').textContent='Play again';$('menu').hidden=false;
+}
+
+function draw(){
+  g.fillStyle='#1f5c99';g.fillRect(0,0,W,H);
+  g.strokeStyle='#dbeeff55';g.lineWidth=5;
+  g.strokeRect(10,10,W-20,H-20);
+  g.beginPath();g.arc(W/2,H/2,Math.min(W,H)*.25,0,7);g.stroke();
+  g.fillStyle='#dbeeff';for(const w of walls)g.fillRect(...w);
+  g.textAlign='center';g.font='bold 16px Trebuchet MS,sans-serif';
+  for(const p of players){
+    g.globalAlpha=p.safe>0?.55:1;
+    g.fillStyle=p===it?'#ff4d5e':p.color;
+    g.beginPath();g.arc(p.x,p.y,R,0,7);g.fill();
+    g.lineWidth=p===players[0]?5:2;g.strokeStyle='#0d2b4a';g.stroke();
+    g.fillStyle='#fff';g.fillText(p===it?p.name+' (it)':p.name,p.x,p.y-R-7);
+  }
+  g.globalAlpha=1;
+  if(touch){
+    g.strokeStyle='#fff8';g.lineWidth=3;
+    g.beginPath();g.arc(touch.sx,touch.sy,40,0,7);g.stroke();
+  }
+}
+
+function loop(t){
+  const dt=Math.min((t-last)/1000,.033);last=t;
+  if(running)update(dt);
+  if(players.length)draw();
+  $('time').textContent='Time '+Math.ceil(time);
+  if(it)$('it').textContent=running?(it===players[0]?'You’re it!':it.name+' is it'):'Game over';
+  const c=players[0]?Math.ceil(players[0].cool):0;
+  $('dash').textContent=c>0?'Dash in '+c:'Dash';
+  requestAnimationFrame(loop);
+}
+
+const pos=e=>{const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left)*W/r.width,y:(e.clientY-r.top)*H/r.height}};
+cv.onpointerdown=e=>{if(!running||touch)return;const p=pos(e);touch={id:e.pointerId,sx:p.x,sy:p.y,...p};cv.setPointerCapture(e.pointerId)};
+cv.onpointermove=e=>{if(touch&&e.pointerId===touch.id)Object.assign(touch,pos(e))};
+cv.onpointerup=cv.onpointercancel=e=>{if(touch&&e.pointerId===touch.id)touch=null};
+$('dash').onpointerdown=()=>players[0]&&dash(players[0]);
+onkeydown=e=>{const k=e.key.toLowerCase();if(running&&(k===' '||k.startsWith('arrow')))e.preventDefault();keys[k]=true;if(k===' '&&players[0])dash(players[0])};
+onkeyup=e=>keys[e.key.toLowerCase()]=false;
+onblur=()=>{keys={};touch=null};
+$('go').onclick=()=>{$('go').blur();setup()};
+requestAnimationFrame(loop);
+setTimeout(()=>{$('load').classList.add('done');setTimeout(()=>$('load').hidden=true,500)},800);
+</script>
+</body>
+</html>
